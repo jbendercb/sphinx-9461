@@ -18,7 +18,7 @@ from sphinx.ext.autodoc.mock import ismock, undecorate
 from sphinx.pycode import ModuleAnalyzer, PycodeError
 from sphinx.util import logging
 from sphinx.util.inspect import (getannotations, getmro, getslots, isclass, isenumclass,
-                                 safe_getattr)
+                                 isclassmethod_property, safe_getattr)
 
 if False:
     # For type annotation
@@ -280,6 +280,14 @@ def get_class_members(subject: Any, objpath: List[str], attrgetter: Callable
 
             unmangled = unmangle(subject, name)
             if unmangled and unmangled not in members:
+                # Check if this is a classmethod property using getattr_static
+                # because attrgetter triggers the descriptor protocol and returns
+                # the computed value instead of the classmethod object
+                import inspect as pyinspect
+                static_value = pyinspect.getattr_static(subject, name, None)
+                if isclassmethod_property(static_value):
+                    value = static_value
+                
                 if name in obj_dict:
                     members[unmangled] = ObjectMember(unmangled, value, class_=subject)
                 else:

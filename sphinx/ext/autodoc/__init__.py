@@ -2661,7 +2661,20 @@ class PropertyDocumenter(DocstringStripSignatureMixin, ClassLevelDocumenter):  #
     @classmethod
     def can_document_member(cls, member: Any, membername: str, isattr: bool, parent: Any
                             ) -> bool:
-        return inspect.isproperty(member) and isinstance(parent, ClassDocumenter)
+        import inspect as pyinspect
+        if isinstance(parent, ClassDocumenter):
+            if inspect.isproperty(member):
+                return True
+            if inspect.isclassmethod_property(member):
+                return True
+            # Check if this is a classmethod property using getattr_static
+            # because getattr triggers the descriptor protocol and returns the
+            # computed value instead of the classmethod object
+            if parent.object is not None:
+                obj = pyinspect.getattr_static(parent.object, membername, None)
+                if inspect.isclassmethod_property(obj):
+                    return True
+        return False
 
     def document_members(self, all_members: bool = False) -> None:
         pass
@@ -2670,11 +2683,33 @@ class PropertyDocumenter(DocstringStripSignatureMixin, ClassLevelDocumenter):  #
         real_modname = self.get_attr(self.parent or self.object, '__module__', None)
         return real_modname or self.modname
 
+    def isclassmethod_property(self) -> bool:
+        return inspect.isclassmethod_property(self._classmethod_property)
+
+    def import_object(self, raiseerror: bool = False) -> bool:
+        """Import the object and handle classmethod properties."""
+        import inspect as pyinspect
+        ret = super().import_object(raiseerror)
+        if ret:
+            # Check if this is a classmethod property by using getattr_static
+            # which doesn't trigger the descriptor protocol
+            if self.parent is not None:
+                obj = pyinspect.getattr_static(self.parent, self.object_name, None)
+                if inspect.isclassmethod_property(obj):
+                    self._classmethod_property = obj
+                    # Unwrap to get the underlying property for docstring/type extraction
+                    self.object = obj.__func__
+                    return ret
+        self._classmethod_property = None
+        return ret
+
     def add_directive_header(self, sig: str) -> None:
         super().add_directive_header(sig)
         sourcename = self.get_sourcename()
         if inspect.isabstractmethod(self.object):
             self.add_line('   :abstractmethod:', sourcename)
+        if self.isclassmethod_property():
+            self.add_line('   :classmethod:', sourcename)
 
         if safe_getattr(self.object, 'fget', None) and self.config.autodoc_typehints != 'none':
             try:

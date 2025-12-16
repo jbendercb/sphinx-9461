@@ -393,6 +393,13 @@ def isproperty(obj: Any) -> bool:
     return isinstance(obj, property)
 
 
+def isclassmethod_property(obj: Any) -> bool:
+    """Check if the object is a classmethod property (Python 3.9+)."""
+    if isinstance(obj, classmethod):
+        return isinstance(obj.__func__, property)
+    return False
+
+
 def isgenericalias(obj: Any) -> bool:
     """Check if the object is GenericAlias."""
     if (hasattr(typing, '_GenericAlias') and  # only for py37+
@@ -836,7 +843,11 @@ def getdoc(obj: Any, attrgetter: Callable = safe_getattr,
     * partial functions
     * inherited docstring
     * inherited decorated methods
+    * classmethod properties (Python 3.9+)
     """
+    # Handle classmethod properties by getting the docstring from the underlying property
+    if isclassmethod_property(obj):
+        obj = obj.__func__
     doc = attrgetter(obj, '__doc__', None)
     if ispartial(obj) and doc == obj.__class__.__doc__:
         return getdoc(obj.func)
